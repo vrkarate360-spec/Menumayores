@@ -1,0 +1,50 @@
+name: Compilar APK
+
+on:
+  push:
+    paths:
+      - '**.zip'
+      - '.github/workflows/compilar.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Descomprimir el zip más reciente
+        run: |
+          ZIP=$(git ls-files -z '*.zip' | while IFS= read -r -d '' f; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | tail -1 | cut -d' ' -f2-)
+          if [ -z "$ZIP" ]; then echo "::error::No hay ningún zip. Sube MenusMayores.zip al repositorio."; exit 1; fi
+          echo "Usando: $ZIP"
+          mkdir -p "$RUNNER_TEMP/proyecto"
+          unzip -q "$ZIP" -d "$RUNNER_TEMP/proyecto"
+          DIR=$(dirname "$(find "$RUNNER_TEMP/proyecto" -name settings.gradle | head -1)")
+          echo "DIR=$DIR" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Compilar
+        run: |
+          cd "$DIR"
+          gradle assembleRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/MenusMayores.apk"
+
+      - name: Publicar en Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ github.run_number }}" MenusMayores.apk --target "$GITHUB_SHA" --title "Menús para mayores, versión ${{ github.run_number }}" --notes "Toca MenusMayores.apk para descargarlo e instalarlo."
